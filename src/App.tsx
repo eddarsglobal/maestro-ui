@@ -3,10 +3,12 @@ import {
   Archive, ArrowUp, BookOpen, Bot, CheckCircle2, ChevronDown,
   ExternalLink, FileText, FolderOpen, GitBranch, HelpCircle, Menu,
   MessageSquarePlus, MoreHorizontal, Moon, Pencil, Pin, Search, Copy,
-  Settings, Share2, ShieldCheck, Sun, Trash2, X,
+  Settings, Plug, Share2, ShieldCheck, Sun, Trash2, X,
 } from "lucide-react";
 import "./styles/maestro.css";
 import LocalRuntimePanel from "./features/settings/LocalRuntimePanel";
+import PluginCatalogView from "./features/plugins/PluginCatalogView";
+import { tp } from "./i18n-plugins";
 import {
   applyChangeProposal, approveChangeProposal, checkGateway, chooseWorkspace, deleteConversation,
   getConversation, listChangeProposals, listConversations,
@@ -31,7 +33,7 @@ import { isQualityContractFailureMessage } from "./services/gateway/qualityContr
 const CORE = "https://github.com/eddarsglobal/maestro";
 
 
-type View = "chat" | "help" | "settings";
+type View = "chat" | "plugins" | "help" | "settings";
 
 type ChatItem =
   | { id: string; role: "user"; text: string }
@@ -40,7 +42,7 @@ type ChatItem =
 
 function routeFromHash(): View {
   const route = window.location.hash.replace(/^#\/?/, "");
-  return route === "help" || route === "settings"
+  return route === "help" || route === "settings" || route === "plugins"
     ? route
     : "chat";
 }
@@ -795,6 +797,11 @@ export default function App() {
       action: startNewChat,
     },
     {
+      key: "plugins",
+      label: tp(language, "title"),
+      action: () => go("plugins"),
+    },
+    {
       key: "settings",
       label: t(language, "settings"),
       action: () => go("settings"),
@@ -955,6 +962,9 @@ export default function App() {
         </div>
 
         <nav>
+          <button className={view==="plugins"?"active":""} onClick={() => go("plugins")}>
+            <Plug size={17}/> {tp(language, "title")}
+          </button>
           <button className={view==="help"?"active":""} onClick={() => go("help")}>
             <HelpCircle size={17}/> {t(language, "help")}
           </button>
@@ -1096,6 +1106,10 @@ export default function App() {
                         <div className="composerDock">
               <div className="composerWrap">
                 <div className="workspaceToolbar">
+                  <button type="button" className="maestroPluginsQuick" onClick={() => go("plugins")}
+                    title={tp(language, "title")} aria-label={tp(language, "title")}>
+                    <Plug size={15}/><span>{tp(language, "title")}</span>
+                  </button>
                                   <div className="workspacePickerWrap">
                                     <button
                                       className={
@@ -1263,6 +1277,11 @@ export default function App() {
               </div>
             </div>
           </section>
+        )}
+
+        {view==="plugins" && (
+          <PluginCatalogView language={language} gatewayStatus={gatewayStatus}
+            gatewayUrl={runtimeSettings.gatewayUrl} withFreshSession={withFreshSession}/>
         )}
 
         {view==="help" && (

@@ -1,3 +1,4 @@
+import type { PluginCatalogResponse } from "../../features/plugins/PluginCatalogView";
 import type {
   ChangeProposal,
   ConversationRecord,
@@ -451,4 +452,42 @@ export async function applyChangeProposal(
   );
 
   return readJson<ChangeProposal>(response);
+}
+
+/** Owner-controlled read-only MCP declarations. No install, connect or execution. */
+export async function listPluginCatalog(
+  baseUrl: string,
+  sessionToken: string,
+): Promise<PluginCatalogResponse> {
+  const response = await fetch(`${normalizeBaseUrl(baseUrl)}/plugins`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      "X-Maestro-Session": sessionToken,
+    },
+    cache: "no-store",
+  });
+  return readJson<PluginCatalogResponse>(response);
+}
+
+/** Registration changes declarations only; it cannot install, connect or execute plugins. */
+export async function registerPluginDeclaration(
+  baseUrl: string, sessionToken: string,
+  record: { id: string; name: string; description: string; kind: "mcp";
+    origin: "private" | "local" | "community"; transport: "stdio" | "streamable_http"; capabilities: string[] },
+): Promise<{id: string; execution_enabled: false}> {
+  const response = await fetch(`${normalizeBaseUrl(baseUrl)}/plugins/declarations`, {
+    method: "POST", cache: "no-store",
+    headers: { Accept: "application/json", "Content-Type": "application/json", "X-Maestro-Session": sessionToken },
+    body: JSON.stringify(record),
+  });
+  return readJson<{id: string; execution_enabled: false}>(response);
+}
+
+export async function removePluginDeclaration(baseUrl: string, sessionToken: string, id: string): Promise<{removed: boolean}> {
+  const response = await fetch(`${normalizeBaseUrl(baseUrl)}/plugins/declarations/${encodeURIComponent(id)}`, {
+    method: "DELETE", cache: "no-store",
+    headers: { Accept: "application/json", "X-Maestro-Session": sessionToken },
+  });
+  return readJson<{removed: boolean}>(response);
 }
