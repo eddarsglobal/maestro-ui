@@ -13,7 +13,7 @@ import {
   applyChangeProposal, approveChangeProposal, checkGateway, chooseWorkspace, deleteConversation,
   getConversation, listChangeProposals, listConversations,
   listWorkspaces, openGatewaySession, rejectChangeProposal, runGatewayMission,
-  updateConversation,
+  updateConversation, type MissionLiveProgress,
 } from "./services/gateway/client";
 import {
   loadLocalRuntimeSettings,
@@ -31,6 +31,17 @@ import { tch } from "./i18n-changes";
 import { isQualityContractFailureMessage } from "./services/gateway/qualityContractFailure";
 
 const CORE = "https://github.com/eddarsglobal/maestro";
+
+const liveProgressLabels: Record<UiLanguage, { preparing: string; generating: string; checking: string; characters: string }> = {
+  en: { preparing: "Preparing model request", generating: "Generating", checking: "Checking response", characters: "characters generated" },
+  fr: { preparing: "Préparation de la requête", generating: "Génération en cours", checking: "Vérification de la réponse", characters: "caractères générés" },
+  de: { preparing: "Modellanfrage wird vorbereitet", generating: "Generierung läuft", checking: "Antwort wird geprüft", characters: "Zeichen erzeugt" },
+  ar: { preparing: "إعداد طلب النموذج", generating: "جارٍ التوليد", checking: "التحقق من الرد", characters: "حرفًا تم توليدها" },
+  pt: { preparing: "A preparar pedido", generating: "A gerar", checking: "A verificar resposta", characters: "caracteres gerados" },
+  es: { preparing: "Preparando solicitud", generating: "Generando", checking: "Verificando respuesta", characters: "caracteres generados" },
+  hr: { preparing: "Priprema zahtjeva", generating: "Generiranje", checking: "Provjera odgovora", characters: "generiranih znakova" },
+  it: { preparing: "Preparazione richiesta", generating: "Generazione", checking: "Verifica risposta", characters: "caratteri generati" },
+};
 
 
 type View = "chat" | "plugins" | "help" | "settings";
@@ -156,6 +167,7 @@ export default function App() {
   const [gatewayHealth, setGatewayHealth] =
     useState<GatewayHealth | null>(null);
   const [running, setRunning] = useState(false);
+  const [liveProgress, setLiveProgress] = useState<MissionLiveProgress | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -604,6 +616,7 @@ export default function App() {
     setPrompt("");
     startMsRef.current = performance.now();
     setElapsedSeconds(0);
+    setLiveProgress(null);
     setRunning(true);
     const cancellationController = new AbortController();
     cancelMissionRef.current = cancellationController;
@@ -623,7 +636,14 @@ export default function App() {
           conversation_id: activeConversationId,
           workspace_id: activeWorkspaceId,
           ui_language: language,
-        }, { signal: cancellationController.signal }),
+        }, {
+          signal: cancellationController.signal,
+          onProgress: (progress) => {
+            if (cancelMissionRef.current === cancellationController && !cancellationController.signal.aborted) {
+              setLiveProgress(progress);
+            }
+          },
+        }),
       );
 
       setActiveConversationId(mission.conversation_id);
@@ -652,6 +672,7 @@ export default function App() {
       if (cancelMissionRef.current === cancellationController) {
         cancelMissionRef.current = null;
       }
+      setLiveProgress(null);
       setRunning(false);
       startMsRef.current = null;
     }
@@ -1094,7 +1115,12 @@ export default function App() {
                         </span>
                       </div>
                       <div className="maestroProgressLine">
-                        <span>{uiStrings[language].pending}</span>
+                        <span>
+                          {liveProgress ? liveProgressLabels[language][liveProgress.phase] : uiStrings[language].pending}
+                          {liveProgress && liveProgress.characters > 0
+                            ? ` · ${liveProgress.characters.toLocaleString(language)} ${liveProgressLabels[language].characters}`
+                            : ""}
+                        </span>
                         <span className="maestroActivityDots" aria-hidden="true"><i/><i/><i/></span>
                       </div>
                     </div>

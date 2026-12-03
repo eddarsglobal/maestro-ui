@@ -115,11 +115,30 @@ export async function requestLocalModelInstall(baseUrl: string, sessionToken: st
   return readJson<LocalModelInstallState>(response);
 }
 
+export type MissionLiveProgress = {
+  phase: "preparing" | "generating" | "checking";
+  attempt: number;
+  fragments: number;
+  characters: number;
+};
+
+function parseLiveProgress(value: unknown): MissionLiveProgress | null {
+  if (typeof value !== "object" || value === null) return null;
+  const p = value as Record<string, unknown>;
+  if (p.phase !== "preparing" && p.phase !== "generating" && p.phase !== "checking") return null;
+  const { attempt, fragments, characters } = p;
+  if (typeof attempt !== "number" || typeof fragments !== "number" || typeof characters !== "number"
+      || !Number.isSafeInteger(attempt) || !Number.isSafeInteger(fragments)
+      || !Number.isSafeInteger(characters) || attempt < 0 || fragments < 0
+      || characters < fragments || characters > 8_388_608) return null;
+  return { phase: p.phase, attempt, fragments, characters };
+}
+
 export async function runGatewayMission(
   baseUrl: string,
   sessionToken: string,
   request: MissionRequest,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; onProgress?: (progress: MissionLiveProgress | null) => void },
 ): Promise<MissionResponse> {
   // The native window must not keep displaying an infinite progress spinner.
   // The Gateway also applies its own Ollama transport deadlines, so the UI
@@ -135,6 +154,51 @@ export async function runGatewayMission(
   // quality retry on a slow Intel Mac. Manual cancellation stays immediate.
   // A bounded fallback remains necessary until event streaming reaches the UI.
   const timer = window.setTimeout(() => controller.abort(), 330_000);
+  // Poll the existing authenticated request status. At most one observation
+  // is outstanding; completion/cancellation closes it without changing POST.
+  let polling = Boolean(options?.onProgress) && !controller.signal.aborted;
+  let pollTimer: number | undefined;
+  let pollController: AbortController | undefined;
+  const stopPolling = () => {
+    polling = false;
+    if (pollTimer !== undefined) window.clearTimeout(pollTimer);
+    pollController?.abort();
+  };
+  const poll = async () => {
+    if (!polling || controller.signal.aborted) return;
+    pollController = new AbortController();
+    const timeout = window.setTimeout(() => pollController?.abort(), 1500);
+    try {
+      const response = await fetch(
+        `${normalizeBaseUrl(baseUrl)}/mission/status?request_id=${requestId}`,
+        {
+          headers: { Accept: "application/json", "X-Maestro-Session": sessionToken },
+          signal: pollController.signal,
+          cache: "no-store",
+        },
+      );
+      if (!polling || controller.signal.aborted) return;
+      if (response.ok) {
+        const status = await response.json() as { request_id?: string; state?: string; live_progress?: unknown };
+        if (!polling || controller.signal.aborted || status.request_id !== requestId) return;
+        options?.onProgress?.(status.state === "running" ? parseLiveProgress(status.live_progress) : null);
+        if (["completed", "failed", "cancelled", "interrupted", "cancel_requested"].includes(status.state ?? "")) {
+          stopPolling();
+        }
+      } else {
+        options?.onProgress?.(null);
+      }
+    } catch {
+      // Polling is optional and must never fail or retry the mission.
+      if (polling && !controller.signal.aborted) options?.onProgress?.(null);
+    } finally {
+      window.clearTimeout(timeout);
+      pollController = undefined;
+      if (polling && !controller.signal.aborted) pollTimer = window.setTimeout(() => void poll(), 750);
+    }
+  };
+  controller.signal.addEventListener("abort", stopPolling, { once: true });
+  if (polling) pollTimer = window.setTimeout(() => void poll(), 250);
   try {
     const response = await fetch(`${normalizeBaseUrl(baseUrl)}/mission`, {
       method: "POST",
@@ -177,6 +241,8 @@ export async function runGatewayMission(
     }
     throw error;
   } finally {
+    stopPolling();
+    controller.signal.removeEventListener("abort", stopPolling);
     window.clearTimeout(timer);
     external?.removeEventListener("abort", onExternalAbort);
   }
